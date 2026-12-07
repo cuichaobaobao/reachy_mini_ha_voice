@@ -527,7 +527,9 @@ async def run_voice(resources, argv, robot, controls) -> None:
         preferences.mic_noise_suppression = args.mic_noise_suppression
 
     stored_wake_word_ids = wake_word_ids_for_selections(preferences.active_wake_words, available_wake_words)
-    active_wake_word_ids = replace_hidden_wake_words(stored_wake_word_ids, available_wake_words)
+    active_wake_word_ids = replace_hidden_wake_words(
+        [None if word == "xiao_pai" else word for word in stored_wake_word_ids], available_wake_words
+    )
     if active_wake_word_ids != stored_wake_word_ids:
         preferences.active_wake_words = wake_word_selections_for_ids(active_wake_word_ids, available_wake_words)
         preferences.save(preferences_path)
@@ -712,7 +714,7 @@ async def run_voice(resources, argv, robot, controls) -> None:
     # ------------------------------------------------------------------
     resources.callback(state.music_player.close)
     resources.callback(state.tts_player.close)
-    state.wake_direction_reader = DirectionReader(playing=lambda: state.tts_player.is_playing, doa=mic.media.get_DoA, pose=robot.get_current_head_pose)
+    state.wake_direction_reader = DirectionReader(playing=lambda: state.tts_player.is_playing, doa=mic.media.get_DoA, pose=mic._robot.get_current_head_pose)
     state.wake_direction_reader.start()
     resources.callback(state.wake_direction_reader.close)
     microphone_activity = MicrophoneActivity()

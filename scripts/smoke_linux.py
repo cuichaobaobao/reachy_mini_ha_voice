@@ -118,7 +118,9 @@ async def main():
                 "--host",
                 "127.0.0.1",
                 "--network-interface",
-                "eth0",
+                "lo",
+                "--mac-address",
+                "02:00:00:00:06:53",
                 *command(Path(directory), {"name": "Reachy CI"}),
             ],
             cwd=VENDOR,
@@ -181,7 +183,8 @@ async def main():
             # Keep HA connected during shutdown: this used to deadlock wait_closed.
             # Also exercise shutdown after the upstream peripheral startup wait.
             await asyncio.sleep(2.5)
-            child.terminate()
+            if child.returncode is None:
+                child.terminate()
             try:
                 await asyncio.wait_for(child.wait(), 10)
             except TimeoutError:

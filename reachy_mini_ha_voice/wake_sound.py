@@ -33,7 +33,9 @@ class WakeSound:
             if self.cancelled.is_set():
                 return
             self.audio.media.play_sound(self.path)
-            self._player = self.audio.backend._playbin
+            # SDK 1.15 owns the file player in an EOS-aware SoundPlaybin.
+            sound = getattr(self.audio.backend, "_sound", None)
+            self._player = sound.current if sound is not None else self.audio.backend._playbin
             if self._player is None:
                 raise RuntimeError("SDK did not create the wake sound player")
             self.set_gain(self.gain)
@@ -56,6 +58,11 @@ class WakeSound:
 
     def _stop_player(self):
         if self._player is not None:
+            sound = getattr(self.audio.backend, "_sound", None)
+            if sound is not None:
+                if sound.current is self._player:
+                    sound.stop()
+                return
             from gi.repository import Gst
 
             self._player.set_state(Gst.State.NULL)

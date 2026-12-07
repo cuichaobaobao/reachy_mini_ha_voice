@@ -9,6 +9,7 @@ version, fixes raise the patch version.
 
 ### Fixed
 - Send a microphone volume multiplier of 1 when starting Assist so Home Assistant Core 2026.12 receives speech after the wake word.
+- Use the SDK 1.15 file player for wake chime volume and cancellation, with support for SDK 1.12.
 
 ### Changed
 - Sync the bundled Linux Voice Assistant to v2.1.0, including Wi-Fi reconnection, timer sync, persisted mute, updated wake word selection and sensitivity, announcement ducking and a follow-up listening sound.
