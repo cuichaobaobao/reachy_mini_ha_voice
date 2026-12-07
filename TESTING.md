@@ -14,7 +14,7 @@ published only when both pass.
   hold and return, manual direction limits and hand-off, the face tracking
   switch and its pauses, listening antenna
   freeze, failed motor sends, the app lifecycle and shutdown order, wake word
-  discovery (including `xiao_pai`) and real loopback WebSocket events.
+  discovery and legacy-selection fallback and real loopback WebSocket events.
 - **Official motion comparison**: `BreathingMove` and the motion manager
   methods from the official conversation app (pinned in `tests/fixtures`) are
   run frame by frame against this app's motion over several 60 Hz timelines.
@@ -48,7 +48,7 @@ ruff check reachy_mini_ha_voice tests
 After installing a release from the app store:
 
 - Home Assistant discovers the device and the Assist pipeline answers.
-- The wake word works (Okay Nabu, and 小派小派 if enabled) without frequent
+- The wake word works (Okay Nabu by default) without frequent
   false wakes.
 - The robot turns toward the speaker, holds, and returns; breathing, the
   listening antenna freeze and speech head wobble look right.

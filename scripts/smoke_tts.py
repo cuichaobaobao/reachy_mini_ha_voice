@@ -102,13 +102,16 @@ async def main():
                 music_done = asyncio.Event()
                 music.play([str(path), str(path)], music_done.set)
                 music.set_volume(60)
-                music.duck(.5)
+                music.duck("conversation")
+                music.duck("media_announcement")
                 assert abs(music.gain - .3) < 1e-3
                 await asyncio.sleep(.2)
                 music.pause()
                 await asyncio.sleep(.2)
                 assert music.is_playing
-                music.unduck()
+                music.unduck("conversation")
+                assert abs(music.gain - .3) < 1e-3
+                music.unduck("media_announcement")
                 # PulseAudio round-trips volume through its finite-resolution scale.
                 volume = music.gain
                 assert abs(volume - .6) < 1e-3, volume

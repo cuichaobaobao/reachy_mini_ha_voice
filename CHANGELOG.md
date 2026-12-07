@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/): new behaviour raises the minor
 version, fixes raise the patch version.
 
+## [0.14.0] - 2026-12-07
+
+### Fixed
+- Send a microphone volume multiplier of 1 when starting Assist so Home Assistant Core 2026.12 receives speech after the wake word.
+
+### Changed
+- Sync the bundled Linux Voice Assistant to v2.1.0, including Wi-Fi reconnection, timer sync, persisted mute, updated wake word selection and sensitivity, announcement ducking and a follow-up listening sound.
+- Use the upstream wake word directory layout. Downloaded and custom models are stored in the application's writable data directory.
+
+### Removed
+- The bundled Chinese wake word 小派小派. An installation with only that model selected falls back to Okay Nabu by default. Other available selected models are kept.
+
 ## [0.13.0] - 2026-11-01
 
 ### Added
@@ -279,6 +291,7 @@ Turn, breathing, antenna and speech wobble behaviour is unchanged.
 - First installable version: official `ReachyMiniApp` entry point, bundled
   Linux Voice Assistant runtime, ESPHome discovery and local wake word.
 
+[0.14.0]: https://github.com/cuichaobaobao/reachy_mini_ha_voice/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/cuichaobaobao/reachy_mini_ha_voice/compare/v0.12.3...v0.13.0
 [0.12.3]: https://github.com/cuichaobaobao/reachy_mini_ha_voice/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/cuichaobaobao/reachy_mini_ha_voice/compare/v0.12.1...v0.12.2

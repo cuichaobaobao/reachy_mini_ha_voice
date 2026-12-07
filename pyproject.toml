@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reachy_mini_ha_voice"
-version = "0.13.0"
+version = "0.14.0"
 description = "Home Assistant Assist voice satellite with Reachy Mini gestures"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,11 +12,12 @@ license = {text = "Apache-2.0"}
 keywords = ["reachy-mini-app", "home-assistant"]
 dependencies = [
   "reachy-mini>=1.12.0", "websockets>=13,<16",
-  "aioesphomeapi==45.3.1; sys_platform == 'linux'",
+  "aioesphomeapi==46.31.0; sys_platform == 'linux'",
+  "pulsectl-asyncio==1.3.2; sys_platform == 'linux'",
   "netifaces2==0.0.22; sys_platform == 'linux'",
   "numpy>=2,<3",
   "soundfile>=0.13,<0.14; sys_platform == 'linux'",
-  "pymicro-wakeword>=2,<3; sys_platform == 'linux'",
+  "pymicro-wakeword==2.5.0; sys_platform == 'linux'",
   "pyopen-wakeword>=1,<2; sys_platform == 'linux'",
   "zeroconf<1",
   "getmac<1; sys_platform == 'linux'", "types-protobuf; sys_platform == 'linux'",
@@ -34,7 +35,7 @@ include = ["reachy_mini_ha_voice*"]
 namespaces = false
 
 [tool.setuptools.package-data]
-reachy_mini_ha_voice = ["vendor/**/*", "static/**/*", "wakewords/*"]
+reachy_mini_ha_voice = ["vendor/**/*", "static/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

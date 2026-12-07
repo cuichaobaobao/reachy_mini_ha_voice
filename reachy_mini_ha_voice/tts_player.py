@@ -30,7 +30,7 @@ def on_owner(method):
 
 
 class ReachyTtsPlayer:
-    def __init__(self, audio, wobble=True, wake_sound=None):
+    def __init__(self, audio, wobble=True, wake_sound=None, duck_mode="duck"):
         self.audio = audio
         self.wobble = wobble
         self._wake_path = Path(wake_sound).resolve() if wake_sound else None
@@ -45,6 +45,9 @@ class ReachyTtsPlayer:
         self._volume = self._duck = 1.0
         self._audible_until = 0
         self._contributed = False
+        self._duck_mode = duck_mode
+        self._duck_owners = set()
+        self._paused_by_duck = False
         self.paused = False
         self._closed = False
         self._decoder_eos = False
@@ -69,7 +72,7 @@ class ReachyTtsPlayer:
     @property
     def is_paused(self):
         # Same meaning as upstream LVA players: loaded but paused.
-        return self.paused and self.is_playing
+        return self.paused and self.is_playing and not self._paused_by_duck
 
     @property
     def is_speech(self):
@@ -77,6 +80,7 @@ class ReachyTtsPlayer:
 
     @on_owner
     def play(self, url, done_callback=None, stop_first=False):
+        self._paused_by_duck = False
         self._clear(flush=True)
         self._urls = [url] if isinstance(url, str) else list(url)
         self._callback = done_callback
@@ -186,6 +190,7 @@ class ReachyTtsPlayer:
 
     @on_owner
     def stop(self):
+        self._paused_by_duck = False
         was_wake = self._wake is not None
         self._clear(flush=True)
         self._urls = []
@@ -195,12 +200,14 @@ class ReachyTtsPlayer:
 
     @on_owner
     def pause(self):
+        self._paused_by_duck = False
         if self.is_playing and not self.paused:
             self.paused = True
             self.audio.flush()
 
     @on_owner
     def resume(self):
+        self._paused_by_duck = False
         self.paused = False
         self.audio.wake()
 
@@ -211,13 +218,24 @@ class ReachyTtsPlayer:
             self._wake.set_gain(self.gain)
 
     @on_owner
-    def duck(self, factor=0.5):
+    def duck(self, owner, factor=0.5):
+        self._duck_owners.add(owner)
+        if self._duck_mode == "pause":
+            if self.is_playing and not self.paused:
+                self.pause()
+                self._paused_by_duck = True
+            return
         self._duck = max(0.0, min(1.0, factor))
         if self._wake is not None:
             self._wake.set_gain(self.gain)
 
     @on_owner
-    def unduck(self):
+    def unduck(self, owner):
+        self._duck_owners.discard(owner)
+        if self._duck_owners:
+            return
+        if self._paused_by_duck:
+            self.resume()
         self._duck = 1.0
         if self._wake is not None:
             self._wake.set_gain(self.gain)

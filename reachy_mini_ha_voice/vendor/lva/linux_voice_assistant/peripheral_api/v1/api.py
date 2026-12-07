@@ -1,4 +1,7 @@
-"""WebSocket peripheral API.
+"""WebSocket peripheral API, version 1.
+
+This is the API as it was before versioning. It is frozen: it only gets bug fixes. New features go into a newer version.
+The event ``timer_auto_stopped`` was added as a bug fix: a timer that stopped ringing on its own was never reported.
 
 Bridges LVA state to a separate peripheral container (LEDs, buttons, HAT boards).
 
@@ -9,7 +12,9 @@ Protocol (JSON over WebSocket):
 
 Feedback events emitted by LVA
 -------------------------------
-  wake_word_detected
+  wake_word_detected  data: {"wake_word_id": str, "slot": int, "score": float | null}
+              ``slot`` is 0 or 1 (wake word slot), ``score`` the detection
+              probability (0.0–1.0) that exceeded the sensitivity threshold.
   listening
   stt_text        data: {"text": str}
               Emitted when HA returns the recognised speech transcript.
@@ -40,7 +45,13 @@ Feedback events emitted by LVA
   timer_ticking   data: {"id": str, "name": str, "total_seconds": int, "seconds_left": int}
   timer_updated   data: {"id": str, "name": str, "total_seconds": int, "seconds_left": int}
   timer_ringing   data: {"id": str, "name": str, "total_seconds": int, "seconds_left": int}
-  media_player_playing  Emitted when HA sends music/media to the music_player
+  timer_auto_stopped    data: {"seconds": int}
+              A ringing timer stopped on its own after ``--timer-max-ring-seconds``
+              (``seconds`` is how long it rang). Sent for every timer, followed
+              by ``idle`` once no timer rings any more.
+              The timer events are sent per timer from the timer list of LVA,
+              also while Home Assistant is not connected.
+  media_player_playing  Emitted when HA sends music/media to the music_player, or a Sendspin player starts playing (not during a conversation)
                         (non-announcement playback). Not emitted for TTS or
                         voice pipeline announcements — those use tts_speaking.
   volume_changed        data: {"volume": 0.0–1.0}
@@ -72,12 +83,13 @@ Commands accepted from the peripheral container
                     thinking, speaking or wake word active. Calls satellite.stop() which
                     cleans up STT streaming, sends VoiceAssistantAnnounceFinished
                     to HA, unducking music, and emits idle to peripherals.
+                    Without Home Assistant it only stops the ringing timers.
   mute_mic
   unmute_mic
   volume_up
   volume_down
   set_volume        data: {"volume": 0.0–1.0}
-  stop_timer_ringing
+  stop_timer_ringing    Stop all ringing timers, also without Home Assistant.
   pause_media_player
   resume_media_player
   stop_media_player
@@ -125,10 +137,9 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Dict, Optional, Set
 
 from aioesphomeapi.api_pb2 import MediaPlayerStateResponse  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
-from aioesphomeapi.model import MediaPlayerState  # type: ignore[import]
 
 if TYPE_CHECKING:
-    from .models import ServerState
+    from ...models import ServerState
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -143,6 +154,7 @@ class LVAEvent(str, Enum):
 
     WAKE_WORD_DETECTED = "wake_word_detected"
     LISTENING = "listening"
+    SPEECH_DETECTED = "speech_detected"
     STT_TEXT = "stt_text"
     THINKING = "thinking"
     TTS_TEXT = "tts_text"
@@ -155,6 +167,7 @@ class LVAEvent(str, Enum):
     TIMER_TICKING = "timer_ticking"
     TIMER_UPDATED = "timer_updated"
     TIMER_RINGING = "timer_ringing"
+    TIMER_AUTO_STOPPED = "timer_auto_stopped"
     MEDIA_PLAYER_PLAYING = "media_player_playing"
     VOLUME_CHANGED = "volume_changed"
     VOLUME_MUTED = "volume_muted"
@@ -191,36 +204,24 @@ class LVACommand(str, Enum):
 # ---------------------------------------------------------------------------
 
 
-class PeripheralAPIServer:
+class PeripheralApiV1:
     """
-    WebSocket server that bridges LVA state to a peripheral container.
+    Version 1 of the peripheral API: events, commands and snapshot for one connected peripheral client set.
 
-    Usage
-    -----
-    1. Construct in ``__main__.main()``.
-    2. ``peripheral_api.set_state(state)`` once ``ServerState`` exists.
-    3. ``await peripheral_api.start()`` inside the running event loop.
-    4. Call ``emit_event_sync()`` from any thread (mpv callbacks, audio thread).
+    The WebSocket server itself (bind, routing by version) is ``PeripheralAPIServer``, which calls
+    ``handle_client()`` for every client that asked for version 1.
     """
 
     DEFAULT_VOLUME_STEP: float = 0.05
     LATE_ENTITY_RECONNECT_DEBOUNCE_S: float = 1.5
     LATE_ENTITY_RECONNECT_COOLDOWN_S: float = 60.0
 
-    def __init__(
-        self,
-        host: str = "0.0.0.0",
-        port: int = 6055,
-        volume_step: float = DEFAULT_VOLUME_STEP,
-    ) -> None:
-        self._host = host
-        self._port = port
+    def __init__(self, volume_step: float = DEFAULT_VOLUME_STEP) -> None:
         self._volume_step = volume_step
 
         self._clients: Set[Any] = set()
         self._state: Optional[ServerState] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._server: Any = None
 
         # Last conversation exchange — sent in the snapshot to newly-connecting clients
         self._last_stt_text: Optional[str] = None
@@ -246,34 +247,22 @@ class PeripheralAPIServer:
         """Attach the shared ``ServerState`` so commands can read/mutate it."""
         self._state = state
 
-    async def start(self) -> None:
-        """Start the WebSocket server inside the running event loop."""
-        try:
-            from websockets.server import serve  # type: ignore[import]
-        except ImportError:
-            _LOGGER.error("websockets package not installed – peripheral API disabled. Install with: pip install websockets")
-            return
-
-        self._loop = asyncio.get_running_loop()
-        self._server = await serve(self._handle_client, self._host, self._port)
-        _LOGGER.info("Peripheral API listening at ws://%s:%d", self._host, self._port)
+    def set_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        """Attach the running event loop, used to schedule the late entity reconnect."""
+        self._loop = loop
 
     async def stop(self) -> None:
-        """Gracefully shut down the server and all client connections."""
+        """Cancel pending work. The server closes the client connections."""
         if self._pending_entity_reconnect_task is not None:
             self._pending_entity_reconnect_task.cancel()
             self._pending_entity_reconnect_task = None
-
-        if self._server is not None:
-            self._server.close()
-            await self._server.wait_closed()
-            _LOGGER.info("Peripheral API stopped")
 
     # ------------------------------------------------------------------
     # Client handling
     # ------------------------------------------------------------------
 
-    async def _handle_client(self, websocket: Any) -> None:
+    async def handle_client(self, websocket: Any) -> None:
+        """Serve one peripheral client until it disconnects."""
         addr = getattr(websocket, "remote_address", "unknown")
         self._clients.add(websocket)
         _LOGGER.info("Peripheral client connected: %s", addr)
@@ -357,7 +346,11 @@ class PeripheralAPIServer:
         satellite = state.satellite
 
         if command == LVACommand.START_LISTENING:
-            if satellite is None or state.muted:
+            if state.muted:
+                return
+            if satellite is None:
+                # Without Home Assistant there is no pipeline to start, but a ringing timer is still stopped
+                state.timer_alarm.stop_ringing()
                 return
             satellite.start_listening()  # plays sound, then starts pipeline
 
@@ -366,6 +359,8 @@ class PeripheralAPIServer:
             # listening, thinking, speaking or wake word active.
             if satellite is not None:
                 satellite.stop()
+            else:
+                state.timer_alarm.stop_ringing()
 
         elif command == LVACommand.MUTE_MIC:
             if satellite is not None and not state.muted:
@@ -379,32 +374,7 @@ class PeripheralAPIServer:
 
         elif command in (LVACommand.VOLUME_UP, LVACommand.VOLUME_DOWN):
             delta = self._volume_step if command == LVACommand.VOLUME_UP else -self._volume_step
-            new_vol = max(0.0, min(1.0, state.volume + delta))
-            vol_pct = int(round(new_vol * 100))
-
-            state.music_player.set_volume(vol_pct)
-            state.tts_player.set_volume(vol_pct)
-
-            if state.media_player_entity is not None:
-                state.media_player_entity.volume = new_vol
-                state.media_player_entity.previous_volume = new_vol
-
-                # Push the new volume to HA so its media player entity updates in real time
-                if satellite is not None:
-
-                    satellite.send_messages(
-                        [
-                            MediaPlayerStateResponse(
-                                key=state.media_player_entity.key,
-                                state=state.media_player_entity.state,
-                                volume=new_vol,
-                                muted=state.media_player_entity.muted,
-                            )
-                        ]
-                    )
-
-            # persist_volume also emits VOLUME_CHANGED via models.py
-            state.persist_volume(new_vol)
+            self._set_volume(state, satellite, max(0.0, min(1.0, state.volume + delta)))
 
         elif command == LVACommand.SET_VOLUME:
             data = msg.get("data", {})
@@ -413,64 +383,13 @@ class PeripheralAPIServer:
                 _LOGGER.warning("Peripheral: invalid volume in set_volume command: %s", volume)
                 return
 
-            new_vol = max(0.0, min(1.0, float(volume)))
-            vol_pct = int(round(new_vol * 100))
-
-            state.music_player.set_volume(vol_pct)
-            state.tts_player.set_volume(vol_pct)
-
-            if state.media_player_entity is not None:
-                state.media_player_entity.volume = new_vol
-                state.media_player_entity.previous_volume = new_vol
-
-                # Push the new volume to HA so its media player entity updates in real time
-                if satellite is not None:
-
-                    satellite.send_messages(
-                        [
-                            MediaPlayerStateResponse(
-                                key=state.media_player_entity.key,
-                                state=state.media_player_entity.state,
-                                volume=new_vol,
-                                muted=state.media_player_entity.muted,
-                            )
-                        ]
-                    )
-
-            # persist_volume also emits VOLUME_CHANGED via models.py
-            state.persist_volume(new_vol)
+            self._set_volume(state, satellite, max(0.0, min(1.0, float(volume))))
 
         elif command == LVACommand.STOP_TIMER_RINGING:
-            if satellite is None:
-                return
-            if getattr(satellite, "_timer_finished", False):
-                satellite._timer_finished = False  # pylint: disable=protected-access
-                state.active_wake_words.discard(state.stop_word.id)
-                state.tts_player.stop()
-                satellite.unduck()
-                await self.emit_event(LVAEvent.IDLE)
+            state.timer_alarm.stop_ringing()
 
-        elif command == LVACommand.STOP_MEDIA_PLAYER:
-            state.music_player.stop()
-            if state.media_player_entity is not None:
-
-                state.media_player_entity.state = MediaPlayerState.IDLE
-                if satellite is not None:
-                    satellite.send_messages([self._create_media_player_response(MediaPlayerState.IDLE)])
-
-        elif command == LVACommand.PAUSE_MEDIA_PLAYER:
-            state.music_player.pause()
-            if state.media_player_entity is not None:
-                state.media_player_entity.state = MediaPlayerState.PAUSED
-                if satellite is not None:
-                    satellite.send_messages([self._create_media_player_response(MediaPlayerState.PAUSED)])
-
-        elif command == LVACommand.RESUME_MEDIA_PLAYER:
-            state.music_player.resume()
-            if state.media_player_entity is not None:
-                state.media_player_entity.state = MediaPlayerState.PLAYING
-                if satellite is not None:
-                    satellite.send_messages([self._create_media_player_response(MediaPlayerState.PLAYING)])
+        elif command in (LVACommand.STOP_MEDIA_PLAYER, LVACommand.PAUSE_MEDIA_PLAYER, LVACommand.RESUME_MEDIA_PLAYER):
+            self._control_media_player(state, satellite, LVACommand(command))
 
         elif command == LVACommand.BUTTON_SINGLE_PRESS:
             if state.button_event_sensor_entity is not None:
@@ -514,7 +433,7 @@ class PeripheralAPIServer:
         Idempotent on object_id: repeat registrations (e.g. after a
         peripheral reconnect) keep the existing entity and its state.
         """
-        from .models import LightRegistration  # local import to avoid a cycle
+        from ...models import LightRegistration  # local import to avoid a cycle
 
         object_id = str(data.get("object_id", "")).strip()
         if not object_id:
@@ -673,10 +592,7 @@ class PeripheralAPIServer:
         entity = state.mute_switch_entity
         entity._switch_state = muted  # pylint: disable=protected-access
 
-        # pylint: disable=no-name-in-module
-        from aioesphomeapi.api_pb2 import SwitchStateResponse  # type: ignore[attr-defined]
-
-        satellite.send_messages([SwitchStateResponse(key=entity.key, state=muted)])
+        satellite.send_messages([entity.state_message()])
 
     # ------------------------------------------------------------------
     # Event emission
@@ -687,7 +603,9 @@ class PeripheralAPIServer:
         event: LVAEvent,
         data: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Broadcast an event to all connected peripheral clients."""
+        """Broadcast an event to all connected peripheral clients. ``speech_detected`` exists only in version 2 and is not sent."""
+        if event == LVAEvent.SPEECH_DETECTED:
+            return
         # Cache the last conversation text so newly-connecting clients get it in the snapshot
         if event == LVAEvent.STT_TEXT and data:
             self._last_stt_text = data.get("text")
@@ -748,30 +666,47 @@ class PeripheralAPIServer:
             len(self._clients),
         )
 
-    def emit_event_sync(
-        self,
-        event: LVAEvent,
-        data: Optional[Dict[str, Any]] = None,
-    ) -> None:
+    def _set_volume(self, state: "ServerState", satellite: Any, volume: float) -> None:
         """
-        Thread-safe fire-and-forget event emission.
-
-        Safe to call from mpv callbacks, the audio processing thread, or any
-        non-async context while the asyncio event loop is running.
+        Set the volume on behalf of a peripheral. It goes through the media player entity, like a volume set in Home Assistant.
+        :param state: The server state.
+        :param satellite: The satellite that Home Assistant is connected to, None if there is none.
+        :param volume: Volume 0.0 to 1.0.
         """
-        loop = self._loop
-        if loop is None or loop.is_closed():
+        entity = state.media_player_entity
+        if entity is None:
+            volume_percent = int(round(volume * 100))
+            state.music_player.set_volume(volume_percent)
+            state.tts_player.set_volume(volume_percent)
+            # persist_volume also emits VOLUME_CHANGED via models.py
+            state.persist_volume(volume)
             return
-        asyncio.run_coroutine_threadsafe(self.emit_event(event, data), loop)
 
-    def _create_media_player_response(self, state: MediaPlayerState) -> MediaPlayerStateResponse:
-        """Create a MediaPlayerStateResponse with current entity state."""
-        assert self._state is not None
-        media_entity = self._state.media_player_entity
-        assert media_entity is not None
-        return MediaPlayerStateResponse(
-            key=media_entity.key,
-            state=state,
-            volume=media_entity.volume,
-            muted=media_entity.muted,
-        )
+        entity.set_volume(volume)
+        if satellite is not None:
+            # Push the new volume to HA so its media player entity updates in real time
+            satellite.send_messages([MediaPlayerStateResponse(key=entity.key, state=entity.state, volume=volume, muted=entity.muted)])
+
+    def _control_media_player(self, state: "ServerState", satellite: Any, command: LVACommand) -> None:
+        """
+        Stop, pause or resume the music on behalf of a peripheral. It goes through the media player entity, like the same command from Home Assistant.
+        :param state: The server state.
+        :param satellite: The satellite that Home Assistant is connected to, None if there is none.
+        :param command: ``stop_media_player``, ``pause_media_player`` or ``resume_media_player``.
+        """
+        entity = state.media_player_entity
+        if entity is None:
+            {
+                LVACommand.STOP_MEDIA_PLAYER: state.music_player.stop,
+                LVACommand.PAUSE_MEDIA_PLAYER: state.music_player.pause,
+                LVACommand.RESUME_MEDIA_PLAYER: state.music_player.resume,
+            }[command]()
+            return
+
+        response = {
+            LVACommand.STOP_MEDIA_PLAYER: entity.stop,
+            LVACommand.PAUSE_MEDIA_PLAYER: entity.pause,
+            LVACommand.RESUME_MEDIA_PLAYER: entity.resume,
+        }[command]()
+        if satellite is not None:
+            satellite.send_messages([response])

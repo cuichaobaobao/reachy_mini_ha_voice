@@ -12,9 +12,18 @@ from websockets.exceptions import WebSocketException
 
 _LOG = logging.getLogger(__name__)
 VENDOR = Path(__file__).parent / "vendor" / "lva"
-# Application wake words, kept apart from the vendored upstream models in the
-# way upstream LVA documents custom wake words (an extra --wake-word-dir).
-WAKEWORDS = Path(__file__).parent / "wakewords"
+
+
+def wake_word_root(data_dir):
+    """Keep installed models in the package and HA downloads in writable app data."""
+    root = data_dir / "wakewords"
+    for origin in ("downloaded", "custom"):
+        for engine in ("microwakeword", "openwakeword"):
+            (root / origin / engine).mkdir(parents=True, exist_ok=True)
+    internal = root / "internal"
+    if not internal.exists():
+        internal.symlink_to(VENDOR / "wakewords" / "internal", target_is_directory=True)
+    return root
 
 
 def command(data_dir, settings):
@@ -25,12 +34,12 @@ def command(data_dir, settings):
         "127.0.0.1",
         "--peripheral-port",
         "6055",
+        "--enable-sendspin-bridge",
+        "0",
         "--preferences-file",
         str(data_dir / "preferences.json"),
-        "--download-dir",
-        str(data_dir / "downloads"),
-        "--wake-word-dir",
-        str(WAKEWORDS),
+        "--wake-word-root-dir",
+        str(wake_word_root(data_dir)),
     ]
     for key in (
         "audio_input_device",

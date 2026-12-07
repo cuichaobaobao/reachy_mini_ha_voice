@@ -27,8 +27,7 @@ listens and answers.
 
 ## Features
 
-- Local wake word on the robot (**Okay Nabu** by default, or the Chinese
-  **小派小派**); speech goes to your Home Assistant Assist pipeline.
+- Local wake word on the robot (**Okay Nabu** by default); speech goes to your Home Assistant Assist pipeline.
 - Appears in Home Assistant as an ESPHome device, discovered automatically.
 - Turns head and body toward whoever said the wake word.
 - Breathing, listening and talking motions based on the official
@@ -101,8 +100,6 @@ Restart the app after editing it.
   may turn the robot to the mirrored side.
 - Side directions are corrected with measurements from one robot; other rooms
   may be less accurate.
-- 小派小派 is a self-trained model; check how well it wakes in your home and
-  adjust the sensitivity.
 - During conversations the media player stays *idle*: replies are played
   directly, not through the media player. The Assist satellite entity shows
   the conversation state.

@@ -5,7 +5,7 @@ from queue import Queue
 from unittest.mock import Mock
 
 from reachy_mini_ha_voice.motion import Motion
-from reachy_mini_ha_voice.runtime import VENDOR, WAKEWORDS, command, events, stop_voice
+from reachy_mini_ha_voice.runtime import VENDOR, command, events, stop_voice
 
 
 def test_conversation_and_interrupt():
@@ -44,8 +44,8 @@ def test_invalid_events():
 
 def test_assets_and_command(tmp_path):
     for name in ["okay_nabu", "stop"]:
-        config = json.loads((VENDOR / "wakewords" / f"{name}.json").read_text())
-        assert (VENDOR / "wakewords" / config["model"]).stat().st_size > 1000
+        config = json.loads((VENDOR / "wakewords/internal/microwakeword" / f"{name}.json").read_text())
+        assert (VENDOR / "wakewords/internal/microwakeword" / config["model"]).stat().st_size > 1000
     assert (VENDOR / "sounds/wake_word_triggered.flac").exists()
     args = command(tmp_path, {"name": "Reachy test", "audio_input_device": "ReSpeaker"})
     assert args[args.index("--peripheral-host") + 1] == "127.0.0.1"
@@ -53,16 +53,7 @@ def test_assets_and_command(tmp_path):
         tmp_path / "preferences.json"
     )
     assert args[args.index("--audio-input-device") + 1] == "ReSpeaker"
-    assert args[args.index("--wake-word-dir") + 1] == str(WAKEWORDS)
-
-
-def test_xiao_pai_is_a_bundled_micro_wake_word():
-    config = json.loads((WAKEWORDS / "xiao_pai.json").read_text(encoding="utf-8"))
-    assert config["type"] == "micro" and config["version"] == 2
-    assert config["wake_word"] == "小派小派"
-    assert (WAKEWORDS / config["model"]).stat().st_size > 1000
-    # Never shadow a vendored upstream model id.
-    assert not (VENDOR / "wakewords" / "xiao_pai.json").exists()
+    assert args[args.index("--wake-word-root-dir") + 1] == str(tmp_path / "wakewords")
 
 
 def test_worker_cleanup():

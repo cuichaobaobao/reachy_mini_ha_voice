@@ -105,6 +105,7 @@ async def robot_controls(client, entities):
 
 
 async def main():
+    from reachy_mini_ha_voice.runtime import command
     assert ctypes.util.find_library("mpv") is None, "Regression must run without libmpv"
     assert not __import__("subprocess").run(["pgrep", "-x", "pulseaudio"], capture_output=True).returncode == 0
     print("No PulseAudio server or libmpv; real SDK pipeline with virtual endpoints + LVA startup")
@@ -118,14 +119,7 @@ async def main():
                 "127.0.0.1",
                 "--network-interface",
                 "eth0",
-                "--name",
-                "Reachy CI",
-                "--preferences-file",
-                str(Path(directory) / "preferences.json"),
-                "--download-dir",
-                directory,
-                "--peripheral-host",
-                "127.0.0.1",
+                *command(Path(directory), {"name": "Reachy CI"}),
             ],
             cwd=VENDOR,
             env=env,

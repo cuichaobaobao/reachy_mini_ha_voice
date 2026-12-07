@@ -1,6 +1,16 @@
 # Third-party components
 
-The Linux Voice Assistant runtime and its sounds/wakewords are bundled under `reachy_mini_ha_voice/vendor/lva` from OHF-Voice/linux-voice-assistant, commit `20f8a1f276870bb45222d08078e2e677eae981b2` (0.10.0; previously `39a10e76dbe028587181fb54d8db7d99d2e3470b`), Apache-2.0. Its license is retained there. Model metadata retains individual author attribution. This runtime owns ESPHome discovery, wake words and microphone input. Local changes in __main__.py adapt TTS playback and own a daemon direction-cache reader; satellite.py attaches a cached direction to the wake event before chime playback, and (0.12.0) appends the application's manual-direction controls from `ServerState.robot_entities` after LVA's own entities and routes ESPHome button commands to them; `main()` accepts these controls. Music also uses the GStreamer adapter with wobbling disabled. entity.py/models.py refer to the adapted player; audio capture uses the SDK adapter. Unused mpv implementation files were removed; upstream license and attribution remain.
+The bundled runtime, sounds and wake word models in `reachy_mini_ha_voice/vendor/lva` are from [Linux Voice Assistant v2.1.0](https://github.com/OHF-Voice/linux-voice-assistant/tree/v2.1.0), commit `130d69ae94eb1158cd01ec7d21648b451acc543d`, Apache-2.0. Its license and individual model credits are included.
+
+For an update, compare the previous upstream commit with the target tag and merge the changes into these local adaptations:
+
+- `__main__.py` embeds LVA in a cancellable worker sharing the robot SDK microphone and GStreamer players. It owns the direction reader, closes connections and resources on exit, and reports capture stalls to the worker.
+- `microphone.py` imports soundcard only on its soundcard-specific reconnect path. The SDK recorder supplies processed mono audio.
+- `satellite.py` includes the direction snapshot in the upstream wake detection event before playback, appends robot controls and routes their button commands.
+- `models.py` and `entity.py` use the SDK player type. The server state also holds the robot controls.
+- The two mpv implementation files (`mpv_player.py`, `player/libmpv.py`) are omitted. The app disables the external Sendspin bridge on Wireless. Bundled internal models come from the package, while downloaded and custom models use the app data directory.
+
+Verify the other bundled files against the tag. The previous baseline was `20f8a1f276870bb45222d08078e2e677eae981b2`.
 
 BreathingMove is copied from pollen-robotics/reachy_mini_conversation_app (Apache-2.0), commit `c178d4aa375f2a3968b1340932870b4c54af83c9`, `src/reachy_mini_conversation_app/moves.py`, into `official_breathing.py`. Its class body is unchanged; only the unused abstract Move base/import context is omitted. The source attribution is retained in the module; this repository includes Apache-2.0 LICENSE. The pinned complete upstream moves.py and license under tests/fixtures serve as an offline executable comparison oracle, not installed application code.
 
@@ -19,7 +29,3 @@ Historical 0.5.1 (superseded by0.6.0/0.6.1): official conversation moves.py uses
 0.6.4 consistency fix: leaving listening (including mid-adjustment) now starts the 0.4 s unfreeze blend from the last successfully sent antenna target, not from a computed frame that may never have reached the robot. No change to the deadzone rule, waveform, heading or audio.
 
 0.6.5 wake direction filter: the raw DOA stream jumps by tens of degrees between samples and wraps at 0/pi, so the wake snapshot is now the circular median of the last 0.4 s of speech-flagged samples of that utterance, falling back to all recent samples only when the hardware VAD never flagged it. The turn formula, deadband, limits, hold/return timing, motion waveform, audio and HA protocol are unchanged.
-
-0.10.0 upstream sync: the vendored LVA was moved to upstream `20f8a1f` by a three-way merge from `39a10e7`; files without local changes are byte-identical to upstream and the mpv player files stay removed. Upstream #491 adds `_ReconnectingRecorder`, which reopens a `soundcard` microphone and then calls `os._exit(1)`; it is not used here because the SDK owns capture, and a fatal capture error still goes through `SdkAudio.fail_capture()` so the application shuts down in order. The upstream millisecond log timestamps are kept inside the local `ColorFormatter` instead of patching `logging.Formatter` globally. `ReachyTtsPlayer.is_paused` provides the player state that upstream #459 (keep music paused after an announcement) expects. The optional pipeline-ended sound (#267) keeps its upstream default.
-
-Application wake word (0.11.0): `reachy_mini_ha_voice/wakewords/xiao_pai.tflite` and `xiao_pai.json` (「小派小派」) are a microWakeWord v2 model trained by lichao for this project; they are not part of upstream LVA and are distributed under this repository's Apache-2.0 license. They live outside `vendor/lva` and are added with an extra `--wake-word-dir`, as upstream documents for custom wake words.
