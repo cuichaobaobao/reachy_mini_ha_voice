@@ -140,3 +140,25 @@ def test_wake_cancel_and_replacement_cannot_start_obsolete_listening(player_modu
         finally:
             player.close()
     asyncio.run(run())
+
+
+def test_alarm_stop_flushes_only_its_own_queued_audio(player_module):
+    player = player_module.ReachyTtsPlayer.__new__(player_module.ReachyTtsPlayer)
+    speech = SimpleNamespace(rendering=False)
+    player.audio = SimpleNamespace(players=[player, speech], flush=Mock())
+    player._wake = None
+    player._pipeline = Mock()
+    player._first_pcm = False
+    player._clear(flush=True)
+    player.audio.flush.assert_not_called()
+
+    player._pipeline = Mock()
+    player._first_pcm = True
+    speech.rendering = True
+    player._clear(flush=True)
+    player.audio.flush.assert_not_called()
+
+    player._pipeline = Mock()
+    speech.rendering = False
+    player._clear(flush=True)
+    player.audio.flush.assert_called_once_with()

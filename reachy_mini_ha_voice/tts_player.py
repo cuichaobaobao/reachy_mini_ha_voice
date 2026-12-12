@@ -177,7 +177,10 @@ class ReachyTtsPlayer:
         return result
 
     def _flush_if_alone(self):
-        # Clearing the shared SDK queue would also cut off another active stream.
+        # An alarm cancelled before decoding has nothing in the shared SDK queue.
+        # Flushing pauses the capture pipeline too, and can interrupt other streams.
+        if not self._first_pcm:
+            return
         if not any(player is not self and player.rendering for player in self.audio.players):
             self.audio.flush()
 
