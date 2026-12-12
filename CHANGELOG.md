@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/): new behaviour raises the minor
 version, fixes raise the patch version.
 
+## [0.15.0] - 2026-12-13
+
+### Added
+- Optional wake word verification with Home Assistant Voice Support, a Voice pipeline selector and an Active voice pipeline diagnostic sensor.
+- A Timer ringing switch alongside the existing timer list.
+
+### Changed
+- Sync the bundled Linux Voice Assistant to v2.2.1, including peripheral status handshakes and updated wake word modules.
+- Play timer alarms on a separate SDK audio stream. Replies and announcements lower the alarm volume while they play. The stop word can silence both.
+
+### Fixed
+- Keep wake word detection active when a secondary API connection closes while Home Assistant is still connected.
+
 ## [0.14.0] - 2026-12-07
 
 ### Fixed
@@ -292,6 +305,7 @@ Turn, breathing, antenna and speech wobble behaviour is unchanged.
 - First installable version: official `ReachyMiniApp` entry point, bundled
   Linux Voice Assistant runtime, ESPHome discovery and local wake word.
 
+[0.15.0]: https://github.com/cuichaobaobao/reachy_mini_ha_voice/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/cuichaobaobao/reachy_mini_ha_voice/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/cuichaobaobao/reachy_mini_ha_voice/compare/v0.12.3...v0.13.0
 [0.12.3]: https://github.com/cuichaobaobao/reachy_mini_ha_voice/compare/v0.12.2...v0.12.3

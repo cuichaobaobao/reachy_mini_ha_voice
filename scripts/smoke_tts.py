@@ -95,6 +95,22 @@ async def main():
             assert calls == ['current'], calls
             assert offsets[-1] == (0,) * 6
             assert len(offsets) == count, 'Offsets continued after interruption'
+            alarm = ReachyTtsPlayer(audio, wobble=False)
+            try:
+                before = len(offsets)
+                alarm.play([str(path), str(path)])
+                await asyncio.sleep(.3)
+                assert alarm.is_playing and len(offsets) == before
+                alarm.duck("conversation")
+                assert alarm.gain == .5
+                done.clear()
+                player.play(str(path), done.set)
+                await asyncio.wait_for(done.wait(), 10)
+                alarm.unduck("conversation")
+                assert alarm.is_playing and alarm.gain == 1
+                assert any(any(abs(x) > 1e-8 for x in item) for item in offsets[before:])
+            finally:
+                alarm.close()
             music_offsets = []
             music = ReachyTtsPlayer(audio, wobble=False)
             music_offsets.extend(offsets)

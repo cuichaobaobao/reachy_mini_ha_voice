@@ -32,6 +32,8 @@
 设备页上有：
 
 - **唤醒词**选择（最多同时两个）和**灵敏度**。
+- **Voice pipeline** 默认使用 Standard。选择 Second-verification 可配合 Home Assistant Voice Support 二次验证 Okay Nabu、Hey Jarvis 或 Hey Mycroft。**Active voice pipeline** 显示实际运行模式。
+- **Timers** 管理倒计时，**Timer ringing** 可以触发或停止响铃。
 - **音量**（Media Player）、**静音**（停止监听）、思考提示音和麦克风设置。
 - **手动方向**（应用运行时可用）：
 

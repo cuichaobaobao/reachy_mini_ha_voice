@@ -176,6 +176,11 @@ class ReachyTtsPlayer:
             self._next()
         return result
 
+    def _flush_if_alone(self):
+        # Clearing the shared SDK queue would also cut off another active stream.
+        if not any(player is not self and player.rendering for player in self.audio.players):
+            self.audio.flush()
+
     def _clear(self, flush):
         if self._wake is not None:
             playback, self._wake = self._wake, None
@@ -183,7 +188,7 @@ class ReachyTtsPlayer:
         if self._pipeline is not None:
             self._pipeline.set_state(Gst.State.NULL)
             if flush:
-                self.audio.flush()
+                self._flush_if_alone()
         self._pipeline = self._sink = None
         self._pending = np.empty(0, dtype=np.float32)
         self._audible_until = 0
@@ -203,7 +208,7 @@ class ReachyTtsPlayer:
         self._paused_by_duck = False
         if self.is_playing and not self.paused:
             self.paused = True
-            self.audio.flush()
+            self._flush_if_alone()
 
     @on_owner
     def resume(self):

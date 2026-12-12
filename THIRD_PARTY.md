@@ -1,16 +1,17 @@
 # Third-party components
 
-The bundled runtime, sounds and wake word models in `reachy_mini_ha_voice/vendor/lva` are from [Linux Voice Assistant v2.1.0](https://github.com/OHF-Voice/linux-voice-assistant/tree/v2.1.0), commit `130d69ae94eb1158cd01ec7d21648b451acc543d`, Apache-2.0. Its license and individual model credits are included.
+The bundled runtime, sounds and wake word models in `reachy_mini_ha_voice/vendor/lva` are from [Linux Voice Assistant v2.2.1](https://github.com/OHF-Voice/linux-voice-assistant/tree/v2.2.1), commit `a9363adc83906b06fe9829e9a89f37b4922293fb`, Apache-2.0. Its license and individual model credits are included.
 
 For an update, compare the previous upstream commit with the target tag and merge the changes into these local adaptations:
 
-- `__main__.py` embeds LVA in a cancellable worker sharing the robot SDK microphone and GStreamer players. It owns the direction reader, closes connections and resources on exit, and reports capture stalls to the worker.
+- `__main__.py` embeds LVA in a cancellable worker sharing the robot SDK microphone and GStreamer players. It reports the bundled tag without standalone package metadata, owns the direction reader, closes connections and resources on exit, and reports capture stalls to the worker.
 - `microphone.py` imports soundcard only on its soundcard-specific reconnect path. The SDK recorder supplies processed mono audio.
-- `satellite.py` includes the direction snapshot in the upstream wake detection event before playback, appends robot controls and routes their button commands.
+- `peripheral_api/server.py` captures direction synchronously for both pipelines before playback.
+- `satellite.py` appends robot controls and routes their button commands.
 - `models.py` and `entity.py` use the SDK player type. The server state also holds the robot controls.
-- The two mpv implementation files (`mpv_player.py`, `player/libmpv.py`) are omitted. The app disables the external Sendspin bridge on Wireless. Bundled internal models come from the package, while downloaded and custom models use the app data directory.
+- The mpv-only files (`mpv_player.py`, `player/libmpv.py`, `player/output_devices.py`) are omitted. The SDK owns the output device. PulseAudio/PipeWire volume sync stays off on Wireless. The SDK requires websockets below 16, so the app keeps its compatible range instead of the standalone 17.4 pin. The app disables the external Sendspin bridge on Wireless. Bundled internal models come from the package, while downloaded and custom models use the app data directory.
 
-Verify the other bundled files against the tag. The previous baseline was `20f8a1f276870bb45222d08078e2e677eae981b2`.
+Verify the other bundled files against the tag. The previous baseline was `v2.1.0` (`130d69ae`).
 
 BreathingMove is copied from pollen-robotics/reachy_mini_conversation_app (Apache-2.0), commit `c178d4aa375f2a3968b1340932870b4c54af83c9`, `src/reachy_mini_conversation_app/moves.py`, into `official_breathing.py`. Its class body is unchanged; only the unused abstract Move base/import context is omitted. The source attribution is retained in the module; this repository includes Apache-2.0 LICENSE. The pinned complete upstream moves.py and license under tests/fixtures serve as an offline executable comparison oracle, not installed application code.
 

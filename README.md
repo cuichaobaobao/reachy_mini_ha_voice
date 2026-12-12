@@ -55,6 +55,9 @@ Requires Reachy Mini Wireless with SDK 1.12 or newer.
 The device page in Home Assistant has:
 
 - **Wake word** choice (up to two at once) and **sensitivity**.
+- **Voice pipeline** defaults to Standard. Second-verification uses Home Assistant Voice Support
+  with Okay Nabu, Hey Jarvis or Hey Mycroft. **Active voice pipeline** shows which mode is running.
+- **Timers** lists countdowns. **Timer ringing** starts or silences the alarm.
 - **Volume** (Media Player), **Mute** (stops listening), thinking sound and
   microphone settings.
 - **Manual direction**, used while the app runs:

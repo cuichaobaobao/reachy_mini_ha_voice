@@ -23,9 +23,9 @@ published only when both pass.
 - **Smoke tests on real software** (`scripts/`): the real SDK GStreamer audio
   pipeline with virtual endpoints and no PulseAudio or libmpv; a real LVA
   runtime with an ESPHome client (handshake, entity list, direction and face
-  tracking controls, announcements fetched over HTTP, a 3-minute connected run, clean
+  tracking controls, voice pipeline entities, timer ringing toggle, announcements fetched over HTTP, a 3-minute connected run, clean
   shutdown); TTS playback driving the official `HeadWobbler`; the wake chime
-  path; the vendored wake handler capturing direction before the chime; and
+  path; alarm and speech mixing, wake direction before the chime and verification rejection; and
   SDK motion reconnects.
 
 These use a mocked robot and synthetic events. They do not measure physical

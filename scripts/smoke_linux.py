@@ -61,9 +61,13 @@ async def first_announcement(client):
 
 async def robot_controls(client, entities):
     """Robot controls are listed after LVA's own entities and round-trip over ESPHome."""
-    from aioesphomeapi import ButtonInfo, NumberInfo, SwitchInfo
+    from aioesphomeapi import ButtonInfo, NumberInfo, SelectInfo, SwitchInfo, TextSensorInfo
 
     by_id = {entity.object_id: entity for entity in entities}
+    ringing = by_id["timer_ringing"]
+    assert isinstance(ringing, SwitchInfo)
+    assert isinstance(by_id["voice_pipeline"], SelectInfo)
+    assert isinstance(by_id["active_voice_pipeline"], TextSensorInfo)
     sliders = [by_id[name] for name in ("body_turn", "head_turn", "head_tilt")]
     center = by_id["center_pose"]
     assert all(isinstance(slider, NumberInfo) for slider in sliders), sliders
@@ -92,6 +96,10 @@ async def robot_controls(client, entities):
         raise AssertionError(states)
 
     await until({**{s.key: 0 for s in sliders}, tracking.key: False})
+    client.switch_command(ringing.key, True)
+    await until({ringing.key: True})
+    client.switch_command(ringing.key, False)
+    await until({ringing.key: False})
     client.switch_command(tracking.key, True)
     await until({tracking.key: True})
     client.switch_command(tracking.key, False)

@@ -17,11 +17,11 @@ import numpy as np
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
-from .models import DetectionResult
+from ..models import DetectionResult
 from .wake_word import wake_word_ids_for_selections
 
 if TYPE_CHECKING:
-    from .models import AvailableWakeWord, ServerState
+    from ..models import AvailableWakeWord, ServerState
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -211,7 +211,7 @@ def process_wake_words(
 
         if state.refractory_seconds <= 0 or last_active is None or (now - last_active) > state.refractory_seconds:
             _LOGGER.debug("Wake word '%s' accepted (slot %d, probability %.3f, threshold %.3f)", word.id, word.slot, activated, threshold)
-            detections.append((word.model, DetectionResult(word.id, word.slot, activated)))
+            detections.append((word.model, DetectionResult(word.id, word.slot, activated, threshold)))
             last_active = now
         else:
             _LOGGER.debug(

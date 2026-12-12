@@ -26,6 +26,8 @@ from reachy_mini_ha_voice.sdk_audio import SdkAudio
 from reachy_mini_ha_voice.tts_player import ReachyTtsPlayer
 from .network import EsphomeEndpoint, follow_interface_address
 from .peripheral_api import LVAEvent, PeripheralAPIServer
+from .pipeline.choice import stored_pipeline_choice
+from .player.system_volume import apply_startup_volume, create_system_volume, start_system_volume
 from .satellite import VoiceSatelliteProtocol
 from .startup_paths import check_paths, log_path_errors, required_paths
 from .stop_word import process_stop_word
@@ -34,13 +36,12 @@ from .util import (
     get_default_interface,
     get_default_ipv4,
     get_esphome_version,
-    get_version,
     resolve_mac_address,
     warn_about_removed_options,
 )
-from .wake_word import load_available_wake_words, load_stop_model, load_wake_models, wake_word_ids_for_selections, wake_word_selections_for_ids
-from .wake_word_detection import ActiveWakeWord, apply_sensitivities, gate_wake_words, process_wake_words, select_active_wake_words, stored_slot_sensitivities, wake_words_need_refresh
-from .wake_word_names import replace_hidden_wake_words
+from .wake_word.detection import ActiveWakeWord, apply_sensitivities, gate_wake_words, process_wake_words, select_active_wake_words, stored_slot_sensitivities, wake_words_need_refresh
+from .wake_word.names import replace_hidden_wake_words
+from .wake_word.wake_word import load_available_wake_words, load_stop_model, load_wake_models, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .webrtc import WebRTCProcessor
 from .zeroconf import start_discovery
 
@@ -95,6 +96,15 @@ async def run_voice(resources, argv, robot, controls) -> None:
     parser.add_argument(
         "--music-output-device",
         help="mpv name for the music/media output device (defaults to --audio-output-device)",
+    )
+    parser.add_argument(
+        "--enable-volume-hardware-sync",
+        type=int,
+        default=0,
+        choices=(0, 1),
+        help="1 sets LVA's volume on the sink of --audio-output-device (and --music-output-device) in PulseAudio/PipeWire instead of in its own players, "
+        "and takes over changes of that sink volume (for example from the volume buttons of a USB speaker); the players then stay at 100 %%. "
+        "0 sets the volume in LVA's own players (default: %(default)s)",
     )
     parser.add_argument(
         "--mpv-player-duck-mode",
@@ -289,13 +299,23 @@ async def run_voice(resources, argv, robot, controls) -> None:
         choices=(0, 1),
         help="1 plays --continue-conversation-sound when the microphone re-opens for a follow-up question, 0 does not (default: %(default)s)",
     )
+    parser.add_argument(
+        "--voice-pipeline",
+        default=None,
+        choices=("standard", "second_verification", "incubator"),
+        help=(
+            "Sets the select 'Voice pipeline' at startup and stores it. second_verification only runs while Home Assistant asks "
+            "for wake word audio, incubator is a placeholder; otherwise the standard pipeline runs. "
+            "Not set: the stored value is kept (standard until changed)"
+        ),
+    )
     # ------------------------------------------------------------------
     # Peripheral API (LEDs, buttons, HAT boards)
     # ------------------------------------------------------------------
     parser.add_argument(
         "--peripheral-host",
-        default="0.0.0.0",
-        help="Bind address for the peripheral WebSocket API (default: 0.0.0.0)",
+        default="127.0.0.1",
+        help="Bind address for the peripheral WebSocket API. The default accepts connections from this machine only, 0.0.0.0 accepts them from every device on the network (the API has no authentication) (default: %(default)s)",
     )
     parser.add_argument(
         "--peripheral-port",
@@ -331,17 +351,16 @@ async def run_voice(resources, argv, robot, controls) -> None:
     )
     parser.add_argument(
         "--peripheral-startup-wait",
-        type=float,
-        default=2.0,
+        default=None,
         metavar="SECONDS",
-        help="Seconds to wait for peripherals to connect and register their entities before HA enumerates the ESPHome API (default: %(default)s; set 0 to skip).",
+        help="Removed and ignored, LVA no longer waits for peripherals at startup",
     )
     # ------------------------------------------------------------------
     parser.add_argument(
         "--timer-max-ring-seconds",
         type=float,
         default=900.0,  # 15 minutes
-        help="Seconds before a ringing timer auto-stops (default: 900)",
+        help="Seconds before a ringing timer auto-stops, 0 = ring until stopped (default: 900)",
     )
     parser.add_argument(
         "--listen-during-wake-sound",
@@ -453,9 +472,9 @@ async def run_voice(resources, argv, robot, controls) -> None:
     _LOGGER.info("Device name: %s", device_name)
 
     # Resolve version
-    version = get_version()
+    version = "2.2.1"  # Bundled source has no standalone LVA package metadata.
     _LOGGER.info("Version: %s", version)
-    warn_about_removed_options(args.wake_word_dir, args.download_dir)
+    warn_about_removed_options(args.wake_word_dir, args.download_dir, peripheral_startup_wait=args.peripheral_startup_wait)
 
     # Resolve esphome version
     esphome_version = get_esphome_version()
@@ -510,6 +529,8 @@ async def run_voice(resources, argv, robot, controls) -> None:
 
     if args.enable_thinking_sound:
         preferences.thinking_sound = 1
+
+    preferences.voice_pipeline = stored_pipeline_choice(preferences.voice_pipeline, args.voice_pipeline).value
 
     if args.mic_auto_gain or args.mic_noise_suppression:
         try:
@@ -589,7 +610,9 @@ async def run_voice(resources, argv, robot, controls) -> None:
         stop_word=stop_model,
         music_player=ReachyTtsPlayer(mic, wobble=False, duck_mode=args.mpv_player_duck_mode),
         tts_player=ReachyTtsPlayer(mic, wake_sound=args.wakeup_sound),
+        alarm_player=ReachyTtsPlayer(mic, wobble=False),
         sendspin_player=sendspin_player,
+        system_volume=create_system_volume(args.enable_volume_hardware_sync == 1, (args.audio_output_device, args.music_output_device), sendspin_bridge=sendspin_player is not None),
         wakeup_sound=args.wakeup_sound,
         start_listening_sound=args.start_listening_sound,
         timer_finished_sound=args.timer_finished_sound,
@@ -614,6 +637,7 @@ async def run_voice(resources, argv, robot, controls) -> None:
         stop_word_threshold=initial_threshold,
         button_controls_locked=initial_button_controls_locked,
         muted=initial_muted,
+        voice_pipeline=preferences.voice_pipeline,
         remote_unmute_enabled=args.enable_remote_unmute == 1,
         mic_volume=preferences.mic_volume,
         mic_auto_gain=preferences.mic_auto_gain,
@@ -632,12 +656,10 @@ async def run_voice(resources, argv, robot, controls) -> None:
         state.preferences.save(state.preferences_path)
         state.wake_words_changed = True
 
-    if args.enable_thinking_sound or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
+    if args.enable_thinking_sound or args.voice_pipeline is not None or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
         state.preferences.save(state.preferences_path)
 
-    initial_volume_percent = int(round(initial_volume * 100))
-    state.music_player.set_volume(initial_volume_percent)
-    state.tts_player.set_volume(initial_volume_percent)
+    apply_startup_volume(initial_volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)
 
     # ------------------------------------------------------------------
     # Peripheral API (optional – LEDs, buttons, HAT boards)
@@ -714,7 +736,8 @@ async def run_voice(resources, argv, robot, controls) -> None:
     # ------------------------------------------------------------------
     resources.callback(state.music_player.close)
     resources.callback(state.tts_player.close)
-    state.wake_direction_reader = DirectionReader(playing=lambda: state.tts_player.is_playing, doa=mic.media.get_DoA, pose=mic._robot.get_current_head_pose)
+    resources.callback(state.alarm_player.close)
+    state.wake_direction_reader = DirectionReader(playing=lambda: state.tts_player.is_playing or state.alarm_player.is_playing, doa=mic.media.get_DoA, pose=mic._robot.get_current_head_pose)
     state.wake_direction_reader.start()
     resources.callback(state.wake_direction_reader.close)
     microphone_activity = MicrophoneActivity()
@@ -745,20 +768,9 @@ async def run_voice(resources, argv, robot, controls) -> None:
         resources.push_async_callback(peripheral_api.stop)
         await peripheral_api.start()
         await peripheral_api.emit_event(LVAEvent.ZEROCONF, {"status": "getting_started"})
-
-        # Give peripherals a window to connect and register their Light
-        # entities before HA enumerates over the ESPHome native API. The
-        # ESPHome server is bound but not yet serving (serve_forever runs
-        # below), so any HA connection sits queued in the kernel for the
-        # duration of this wait. Peripherals that register later still
-        # work, but the new entities only show up in HA after the
-        # integration reconnects.
-        if args.peripheral_startup_wait > 0:
-            _LOGGER.info(
-                "Waiting %.1fs for peripherals to register entities…",
-                args.peripheral_startup_wait,
-            )
-            await asyncio.sleep(args.peripheral_startup_wait)
+        if not state.connected:
+            # The ESPHome server already serves, so Home Assistant may have connected before the peripheral API started
+            await peripheral_api.emit_event(LVAEvent.LVA_STATUS, {"status": "starting"})
 
     countdown = loop.create_task(state.timer_alarm.run_countdown())
     resources.callback(countdown.cancel)
@@ -766,6 +778,9 @@ async def run_voice(resources, argv, robot, controls) -> None:
         ducking_task = start_sendspin_bridge(state, sendspin_stream_ducker)
         if ducking_task is not None:
             resources.callback(ducking_task.cancel)
+    volume_task = start_system_volume(state)
+    if volume_task is not None:
+        resources.callback(volume_task.cancel)
 
     endpoint = EsphomeEndpoint(
         state=state,
@@ -777,6 +792,8 @@ async def run_voice(resources, argv, robot, controls) -> None:
 
     try:
         _LOGGER.info("Server started (host=%s, port=%s)", host_ip_address, args.port)
+        if peripheral_api is not None and not state.connected:
+            await peripheral_api.emit_event(LVAEvent.LVA_STATUS, {"status": "started"})
         if network_interface and not args.host:
             serve = follow_interface_address(
                 interface=network_interface,
@@ -898,7 +915,8 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                     if not audio_chunk:
                         continue
 
-                satellite = state.satellite if hasattr(state.satellite, "_is_streaming_audio") else None
+                # A satellite still in its __init__ has no pipeline yet and is skipped
+                satellite = state.satellite if hasattr(state.satellite, "pipeline") else None
                 # Without Home Assistant only the stop word of a ringing timer is listened for
                 if satellite is None and not state.timer_alarm.ringing:
                     continue
@@ -964,13 +982,13 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                     # data=ch0 (after WebRTC gain/noise suppression), data2=ch0 before any WebRTC processing
                     audio_chunk_2 = audio_chunk_unprocessed
                     if satellite is not None:
-                        satellite.handle_audio(audio_chunk, audio_chunk_2)
+                        satellite.pipeline.handle_audio(audio_chunk, audio_chunk_2)
 
                     assert micro_features is not None
                     micro_inputs.clear()
                     micro_inputs.extend(micro_features.process_streaming(audio_chunk))
 
-                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or satellite.pipeline_active, wake_word_running)
+                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or satellite.pipeline.active, wake_word_running)
                     if wake_word_running and satellite is not None:
                         if has_oww:
                             assert oww_features is not None
@@ -980,16 +998,13 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                         now = time.monotonic()
                         detections, last_active = process_wake_words(state, wake_words, micro_inputs, oww_inputs, last_active, now)
                         for wake_word, detection in detections:
-                            satellite.wakeup(wake_word, detection)
+                            satellite.pipeline.wakeup(wake_word, detection)
 
                     stopped, stop_word_running = process_stop_word(state, micro_inputs, stop_word_running)
 
-                    if stopped and (state.stop_word.id in state.active_wake_words) and not state.muted:
+                    if stopped and state.stop_word_requests.active and not state.muted:
                         _LOGGER.debug("Stop word detected")
-                        if satellite is not None:
-                            satellite.stop()
-                        else:
-                            state.timer_alarm.stop_ringing()
+                        state.stop_word_requests.handle_detection()
                 except Exception:  # pylint: disable=broad-except
                     _LOGGER.exception("Unexpected error handling audio")
     except EOFError:

@@ -17,7 +17,7 @@ def test_removed_model_falls_back_or_keeps_other_slot(tmp_path, old_words, expec
         sys.path.insert(0, str(VENDOR))
     from linux_voice_assistant.migrations import migrate_preferences
     from linux_voice_assistant.models import Preferences
-    from linux_voice_assistant.wake_word import (
+    from linux_voice_assistant.wake_word.wake_word import (
         load_available_wake_words,
         load_wake_models,
         wake_word_ids_for_selections,
