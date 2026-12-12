@@ -1,18 +1,19 @@
-"""Real SDK 1.12 WebSocket heartbeat loss and socket reconnection; no robot."""
+"""Real SDK WebSocket heartbeat loss and socket reconnection; no robot."""
 import threading
 import time
 from types import SimpleNamespace
 
 import numpy as np
-from websockets.sync.server import serve
-from websockets.exceptions import ConnectionClosed
-from reachy_mini.io.ws_client import WSClient
 from reachy_mini.io.protocol import HeadPoseMsg, JointPositionsMsg, SetSpeechOffsetsCmd
+from reachy_mini.io.ws_client import WSClient
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.server import serve
+
 from reachy_mini_ha_voice.motion_link import MotionLink
 
 silent = threading.Event()
 sockets = []
-commands = []
+reconnected_command = threading.Event()
 head = HeadPoseMsg(head_pose=np.eye(4).tolist()).model_dump_json()
 joints = JointPositionsMsg(head_joint_positions=[0.] * 7, antennas_joint_positions=[0., 0.]).model_dump_json()
 
@@ -25,7 +26,9 @@ def handler(ws):
                 ws.send(head)
                 ws.send(joints)
             try:
-                commands.append(ws.recv(timeout=.02))
+                ws.recv(timeout=.02)
+                if ws is not sockets[0]:
+                    reconnected_command.set()
             except TimeoutError:
                 pass
     except ConnectionClosed:
@@ -57,10 +60,10 @@ with serve(handler, '127.0.0.1', 0) as server:
         assert any(drive(3)), 'SDK did not recover from transient telemetry pause'
         assert len(sockets) == 1, 'Transient heartbeat failure should not replace the connection'
         sockets[0].close(code=1011, reason='injected transport failure')
-        before = len(commands)
         drive(9)
-        assert len(sockets) >= 2 and robot.client is not client
-        assert len(commands) > before and link.send()
+        # SDK 1.16+ can reopen the socket inside the existing WSClient.
+        assert len(sockets) >= 2, 'No replacement WebSocket connection'
+        assert reconnected_command.is_set() and link.send(), 'Commands did not resume on the new socket'
         print('Real SDK heartbeat loss recovered without exit; closed socket reconnected; commands resumed')
     finally:
         link.close()
